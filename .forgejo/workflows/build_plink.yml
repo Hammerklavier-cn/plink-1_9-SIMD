@@ -1,0 +1,127 @@
+name: Build plink (Linux x86_64)
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'README.md'
+      - 'LICENSE'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Create a release'
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: codeberg-medium
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - x86-64
+          - x86-64-v2
+          - x86-64-v3
+          - x86-64-v4
+          - znver3
+          - znver4
+          - znver5
+          - skylake
+          - cascadelake
+          - icelake-server
+          - sapphirerapids
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget zstd
+          echo "gcc version: " && gcc --version
+          echo "gfortran version: " && gfortran --version
+
+      - name: Clone plink-ng
+        run: git clone --depth 1 https://github.com/chrchang/plink-ng.git plink-ng
+
+      - name: Build plink (${{ matrix.arch }})
+        run: |
+          cp build.sh plink-ng/1.9/
+          chmod +x plink-ng/1.9/build.sh
+          cd plink-ng/1.9
+          ./build.sh --target linux-amd64 --arch ${{ matrix.arch }}
+
+      - name: Verify binary
+        run: |
+          file plink-ng/build_artifacts/output-linux-amd64/plink
+          plink-ng/build_artifacts/output-linux-amd64/plink --version || true
+
+      - name: Package
+        run: |
+          PKGDIR="plink-linux-amd64-${{ matrix.arch }}"
+          mkdir -p "dist/${PKGDIR}"
+          cp plink-ng/build_artifacts/output-linux-amd64/plink "dist/${PKGDIR}/"
+          cp build.sh LICENSE README.md "dist/${PKGDIR}/"
+          cd dist
+          tar -cf - "$PKGDIR" | gzip -9 > "${PKGDIR}.tar.gz"
+          tar -cf - "$PKGDIR" | zstd -19 -T0 > "${PKGDIR}.tar.zst"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: plink-linux-amd64-${{ matrix.arch }}
+          path: |
+            dist/plink-linux-amd64-${{ matrix.arch }}.tar.gz
+            dist/plink-linux-amd64-${{ matrix.arch }}.tar.zst
+
+  release:
+    runs-on: codeberg-tiny
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Download artifacts
+        uses: forgejo/download-artifact@v4
+        with:
+          path: dist/
+          merge-multiple: true
+
+      - name: Check artifact contents
+        run: |
+          echo "Artifact contents:"
+          ls -la dist/
+
+      - name: Generate tag and release notes
+        run: |
+          TAG="v$(date +%Y.%m.%d)"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "## plink 1.9 SIMD builds" > RELEASE_NOTES.md
+          echo "" >> RELEASE_NOTES.md
+          echo "Built on $(date +%Y-%m-%d) for various x86-64 microarchitectures." >> RELEASE_NOTES.md
+          echo "" >> RELEASE_NOTES.md
+          echo "### Available architectures" >> RELEASE_NOTES.md
+          for f in dist/plink-linux-amd64-*.tar.gz; do
+            echo "- $(basename "$f" .tar.gz | sed 's/^plink-linux-amd64-//')" >> RELEASE_NOTES.md
+          done
+
+      - name: Create and push tag
+        run: |
+          git config user.name "forgejo-actions"
+          git config user.email "forgejo-actions@noreply.codeberg.org"
+          git tag -f "$RELEASE_TAG"
+          git push origin "$RELEASE_TAG" --force
+
+      - name: Create release
+        uses: actions/forgejo-release@v2.13.1
+        with:
+          direction: upload
+          release-dir: dist
+          override: true
+          title: "plink ${{ env.RELEASE_TAG }}"
+          release-notes-file: RELEASE_NOTES.md
