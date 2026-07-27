@@ -105,7 +105,7 @@ jobs:
 
       - name: Generate tag and release notes
         run: |
-          TAG="v$(date +%Y.%m.%d)"
+          TAG="v$(date +%Y.%m.%d.%H%M)"
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
           echo "## plink 1.9 SIMD builds" > RELEASE_NOTES.md
           echo "" >> RELEASE_NOTES.md
