@@ -2,7 +2,7 @@ name: Build plink (Linux x86_64)
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths-ignore:
       - 'README.md'
       - 'LICENSE'
