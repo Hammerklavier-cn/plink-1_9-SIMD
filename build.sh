@@ -288,10 +288,12 @@ build_zlib() {
   fi
 
   echo "==> Building zlib ${ZLIB_VER} for ${TARGET} ..."
-  cd "${ARTIFACT_DIR}"
+  cd "${ARTIFACT_DIR}" || (echo "Failed to cd to ${ARTIFACT_DIR}" && exit 1)
 
   if [[ ! -f "zlib-${ZLIB_VER}.tar.gz" ]]; then
-    wget -q "https://zlib.net/zlib-${ZLIB_VER}.tar.gz"
+    wget -q "https://zlib.net/fossils/zlib-${ZLIB_VER}.tar.gz" \
+      || wget -q "https://github.com/madler/zlib/releases/download/v${ZLIB_VER}/zlib-${ZLIB_VER}.tar.gz" \
+      || (echo "Failed to download zlib-${ZLIB_VER}.tar.gz" && exit 1)
   fi
   rm -rf "zlib-${ZLIB_VER}"
   tar xzf "zlib-${ZLIB_VER}.tar.gz"
